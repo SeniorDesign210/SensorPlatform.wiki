@@ -137,3 +137,47 @@ So, this code basically checks to see if the incoming response is of type TX_TRA
 
 
 Honestly, I'm not really sure if the last three lines are necessary. It might be possible that the entire incoming buffer is cleared with the first line of this section(`xbee.readPacket()`), but I don't know and it is better to be safe than sorry I guess.
+
+#### Reading data from the sensors
+
+This part is kinda short. The relevant lines are as follows.
+
+```c
+if ((lastPrint + PRINT_SPEED) < millis())
+  {
+    ...
+    else if(mode==1){ //send IMU data, using mode to switch between the different data points
+        float gx = imu.calcGyro(imu.gx);
+        float gy = imu.calcGyro(imu.gy);
+        float gz = imu.calcGyro(imu.gz);
+        float ax = imu.calcAccel(imu.ax);
+        float ay = imu.calcAccel(imu.ay);
+        float az = imu.calcAccel(imu.az);
+        float mx = imu.calcMag(imu.mx);
+        float my = imu.calcMag(imu.my);
+        float mz = imu.calcMag(imu.mz);
+    }
+    
+    lastPrint = millis(); // Update lastPrint time
+  }
+```
+so first off is the if statement at the top:
+
+```c
+if ((lastPrint + PRINT_SPEED) < millis())
+```
+What this does is just say "run this every PRINT_SPEED seconds". The word "Print" might be a little wrong here, but it is left over from the code this was made from, and it kinda works. 
+```c
+    else if(mode==1){ //send IMU data, using mode to switch between the different data points
+```
+Here we use a `mode` variable just so that we can switch between what sensor data we are taking. For this purpose I have `mode==1` to be the IMU mode. When we want to switch modes, we just set the desired "next mode" after doing all of the stuff for that mode. So if we wanted to jump from mode 1 to mode 2, it would look something like
+```c
+if(mode==1){
+  //do some mode1 stuff
+  mode=2;
+}
+else if(mode==2){
+  //do mode 2 stuff
+  mode=1;
+}
+```
