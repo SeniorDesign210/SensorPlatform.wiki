@@ -99,7 +99,7 @@ So basically, this is can be broken down into 4 parts.
 
 Let's go thru part-by-part
 
-#### Reading data from the XBEE
+#### 1. Reading data from the XBEE
 
 
 This section is really just a precaution to try to squeeze out as much speed from the xbee as possible. It may or may not even be necessary, but I should explain it anyway.
@@ -138,7 +138,7 @@ So, this code basically checks to see if the incoming response is of type TX_TRA
 
 Honestly, I'm not really sure if the last three lines are necessary. It might be possible that the entire incoming buffer is cleared with the first line of this section(`xbee.readPacket()`), but I don't know and it is better to be safe than sorry I guess.
 
-#### Reading data from the sensors
+#### 2. Reading data from the sensors
 
 This part is kinda short. The relevant lines are as follows.
 
@@ -176,8 +176,75 @@ if(mode==1){
   //do some mode1 stuff
   mode=2;
 }
-else if(mode==2){
+if(mode==2){
   //do mode 2 stuff
   mode=1;
 }
 ```
+So this let's us switch between two different modes, and take readings from two different sensors easily and cleanly.
+
+```c
+        float gx = imu.calcGyro(imu.gx);
+        float gy = imu.calcGyro(imu.gy);
+        float gz = imu.calcGyro(imu.gz);
+        float ax = imu.calcAccel(imu.ax);
+        float ay = imu.calcAccel(imu.ay);
+        float az = imu.calcAccel(imu.az);
+        float mx = imu.calcMag(imu.mx);
+        float my = imu.calcMag(imu.my);
+        float mz = imu.calcMag(imu.mz);
+```
+This is the start of the really long part. Here we are literally just assigning each of the variables to the calculated value of the sensor. So now we have the gyro x,y,z, acceleration x y and z, and magnetometer x, y, z. The thing to note is that these values are floating point values, which are [4 bytes large on arduino](https://www.arduino.cc/reference/en/language/variables/data-types/float/).
+
+#### 3. Re-arrange sensor data into an array of bytes
+
+So there is an issue with having a 4 bytes data type: the xbee can only send one byte at a time. So, we need to break up the 4 bytes of the floats into the individual bytes.
+
+```c
+        byte *b_gx = (byte *)&gx;
+        byte *b_gy = (byte *)&gy;
+        byte *b_gz = (byte *)&gz;
+        ....
+```
+Enter.... POINTERS. You should know what pointers are, please. [Here's a great but weird video that my teacher showed us that helped me understand pointers](https://www.youtube.com/watch?v=i49_SNt4yfk).
+
+So basically what we are saying here is that `b_gx` is going to be an array of bytes, and that it is equal to the byte point cast of the reference to gx. So Idk that's a lot of words but basically b_gx is an array of the bytes of the float gx. And we do this for every floating point sensor value. Now we can build and send the data packet over the xbee.
+
+#### 4. Send packet with an array of bytes
+
+So now we have a bunch of small byte arrays, but they need to be put into one single large byte array. I do this a dumb way just because it is easier to see what is going on and doesn't require any cleverness. [Also, it is actually faster to do it this way in C.](https://en.wikipedia.org/wiki/Loop_unrolling)
+
+```c
+        ....
+        payload[0] = 'I';
+        payload[1] = b_gx[0];
+        payload[2] = b_gx[1];
+        payload[3] = b_gx[2];
+        payload[4] = b_gx[3];
+        payload[5] = b_gy[0];
+        payload[6] = b_gy[1];
+        payload[7] = b_gy[2];
+        payload[8] = b_gy[3];
+        payload[9] = b_gz[0];
+        payload[10] = b_gz[1];
+        payload[11] = b_gz[2];
+        payload[12] = b_gz[3];
+        ....
+```
+Notice the FIRST line of populating this payload array is a single character, 'I'. This is important because we can read that on the receiver side and know that the following set of bytes is going to be related to IMU data. 
+
+So now I have a really big array called payload (37 bytes for the IMU data). 37 bytes because 9*4=36+1=37. We need to individually put every byte from every float into the contiguous payload array. It is pretty straight-forward to look at, I think.
+
+Now at the very end there is two lines:
+```c
+
+        Tx16Request tx = Tx16Request(0x0000, payload, sizeof(payload));
+
+        xbee.send(tx);
+```
+
+Tx16Request is a data type provided by the xbee library that says "we are going to send a packet to another device, addressed by its 16-bit virtual address". You can read more about the different Request types in the digi docs that I've linked to somewhere above. The function `Tx16Request` creates a new instance of the Tx16Request class, and it takes three arguments, the address we want to send to (by default all xbee modules are configured with virtual address 0x0000), the payload (which we just populated), and the length of the payload, which is easier to specify dynamically with sizeof(payload).
+
+Finally, call the simple `xbee.send(tx)` function and pass in that new tx request object and the library will pass it along to the radio.
+
+So, yeah! Now we have sent data with the xbee.
